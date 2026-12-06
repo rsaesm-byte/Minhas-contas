@@ -6,9 +6,9 @@
 <title>Contas em Dia</title>
 <meta name="description" content="Controle simples de contas, cartões, dívidas e renda.">
 <meta name="theme-color" content="#2456d6">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest?v=3">
+<link rel="icon" href="icone2-192.png">
+<link rel="apple-touch-icon" href="icone2-192.png">
 <style>
 :root{--fs:18px;--bg:#FFF6E9;--card:#fff;--edge:#dccfb9;--tabOn:#eaf0ff;--hero:linear-gradient(135deg,#2c62e8 0%,#4b3fd1 60%,#6a35c9 100%);--heroSh:#22309a;--ink:#1b2235;--mut:#566074;--line:#eadfce;--blue:#2456d6;--blue2:#1a3fa3;--green:#12895a;--green2:#0b6a44;--red:#cf3434;--red2:#a32323;--amber:#b87700;--soft:#fdf0dc;--r:22px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -247,7 +247,7 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
 /* ================= DADOS ================= */
 const KEY = 'contasEmDia.dados.v1';
 const APP_NOME = 'Contas em Dia';
-const APP_VERSAO = '1.6.2';
+const APP_VERSAO = '1.6.3';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function blank(){ return { v:1, appId:uid(), updatedAt:0, rendas:[], contas:[], cartoes:[], compras:[], gastos:[], pagos:{}, sobra:{}, cfg:{ fonte:18, tema:'classico', gastoMedio:0 } }; }
 function normaliza(s){ const b = blank(); const o = Object.assign(b, s || {}); o.cfg = Object.assign(blank().cfg, o.cfg || {}); if(o.cfg.big && !s.cfg.fonte) o.cfg.fonte = 21; delete o.cfg.big; return o; }
@@ -940,7 +940,7 @@ async function avisar(forcar=false){
   const txt = C.length ? C.map(c=>`${c.dia<hojeDia?'⏰ Atrasada':c.dia===hojeDia?'🔔 Hoje':'📆 Amanhã'}: ${c.nome} ${brl(c.valor)}`).join('\n') : (forcar?'Nenhuma conta para hoje ou amanhã 😊':'');
   if(!txt) return;
   localStorage.setItem('contasEmDia.avisoDia',hoje);
-  const opt={ body:txt, icon:'icon-192.png', badge:'icon-192.png', tag:'contas-hoje' };
+  const opt={ body:txt, icon:'icone2-192.png', badge:'icone2-192.png', tag:'contas-hoje' };
   try{ const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) reg.showNotification('Contas em Dia', opt); else new Notification('Contas em Dia', opt); }catch(e){}
 }
 
