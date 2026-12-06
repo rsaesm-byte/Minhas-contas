@@ -134,6 +134,17 @@ details.help div{padding:0 16px 14px}
 .syncdot.ok{background:#12895a}.syncdot.err{background:#cf3434}.syncdot.busy{background:#f0a500;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.3}}
 .float{animation:float 3s ease-in-out infinite}@keyframes float{50%{transform:translateY(-6px)}}
+/* tela de senha */
+.trava{position:fixed;inset:0;z-index:120;background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+.tv-in{width:100%;max-width:360px}
+.tv-dots{display:flex;justify-content:center;gap:12px;margin:6px 0}.tv-dots i{width:18px;height:18px;border-radius:50%;border:3px solid var(--edge);transition:.15s}.tv-dots i.on{background:var(--blue);border-color:var(--blue);transform:scale(1.15)}
+.tv-msg{text-align:center;min-height:1.5em;font-weight:700;margin:6px 0}.tv-msg.bad{color:var(--red)}
+.tv-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+.tv-pad button{height:68px;border:0;border-radius:20px;background:var(--card);font-size:1.7rem;font-weight:800;box-shadow:0 5px 0 var(--line)}
+.tv-pad button:active{transform:translateY(4px);box-shadow:0 1px 0 var(--line)}
+.tv-pad button.ok{background:var(--green);color:#fff;box-shadow:0 5px 0 var(--green2)}
+.tv-link{display:block;margin:18px auto 0;border:0;background:none;color:var(--mut);text-decoration:underline;font-size:.85rem}
+.treme{animation:treme .4s}@keyframes treme{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
 /* atualização */
 .puxa{position:fixed;left:50%;z-index:60;transform:translateX(-50%);background:var(--card);color:var(--ink);border-radius:99px;padding:10px 18px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.2);display:flex;gap:8px;align-items:center;pointer-events:none;opacity:0;transition:opacity .15s}
 .puxa.top{top:calc(70px + env(safe-area-inset-top))}.puxa.bot{bottom:calc(96px + env(safe-area-inset-bottom))}
@@ -216,14 +227,26 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
 /* ================= DADOS ================= */
 const KEY = 'contasEmDia.dados.v1';
 const APP_NOME = 'Contas em Dia';
-const APP_VERSAO = '1.4';
+const APP_VERSAO = '1.5';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function blank(){ return { v:1, appId:uid(), updatedAt:0, rendas:[], contas:[], cartoes:[], compras:[], gastos:[], pagos:{}, sobra:{}, cfg:{ fonte:18, tema:'classico', gastoMedio:0 } }; }
 function normaliza(s){ const b = blank(); const o = Object.assign(b, s || {}); o.cfg = Object.assign(blank().cfg, o.cfg || {}); if(o.cfg.big && !s.cfg.fonte) o.cfg.fonte = 21; delete o.cfg.big; return o; }
-function load(){ try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && s.v) return normaliza(s); }catch(e){} const b = blank(); return b; }
+/* criptografia: ENV = dados da senha (sal, chave embrulhada); DEK = chave que abre os dados (só na memória) */
+let ENV = null, DEK = null, TRAVADO = false, ENV_PEND = null;
+function load(){ try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && s.cripto){ ENV_PEND = s; TRAVADO = true; return blank(); } if(s && s.v) return normaliza(s); }catch(e){} return blank(); }
 let state = load();
 if(!localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(state));
-function save(){ state.updatedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(state)); clearTimeout(window._st); window._st = setTimeout(syncNow, 2500); }
+let SAVEQ = Promise.resolve();
+function persist(){ // grava no aparelho (embaralhado se a senha estiver ligada)
+  if(TRAVADO) return SAVEQ;
+  const snap = JSON.stringify(state), up = state.updatedAt||0, env = ENV, key = DEK;
+  SAVEQ = SAVEQ.then(async () => {
+    if(env && key){ localStorage.setItem(KEY, JSON.stringify(await cifra(snap, key, env, up))); }
+    else localStorage.setItem(KEY, snap);
+  }).catch(e => console.warn('salvar', e));
+  return SAVEQ;
+}
+function save(){ if(TRAVADO) return; state.updatedAt = Date.now(); persist(); clearTimeout(window._st); window._st = setTimeout(syncNow, 2500); }
 
 /* ================= AJUDANTES ================= */
 const $ = s => document.querySelector(s);
@@ -358,7 +381,7 @@ function zerar(){
     () => {
       if(getv('zConf').trim().toUpperCase()!=='ZERAR'){ alert('Escreva ZERAR para confirmar.'); return false; }
       const keep = getv('zMant')==='aparencia' ? {fonte:state.cfg.fonte, tema:state.cfg.tema} : {};
-      const id=state.appId; state=blank(); state.appId=id; Object.assign(state.cfg, keep);
+      const id=state.appId; state=blank(); state.appId=id; Object.assign(state.cfg, keep); ENV=null; DEK=null;
       save(); cur=hojeYM; abertas={}; toast('Sistema zerado 🧹'); setTimeout(()=>go('inicio'),50);
     }, '🧹 Zerar agora');
 }
@@ -621,6 +644,10 @@ function vMais(){
   <div class="card"><b>📅 Colocar tudo na agenda</b><p class="small muted">Baixa um arquivo com todas as contas e faturas, repetindo todo mês, com lembrete às 9h do dia anterior e às 9h do dia. Abra o arquivo e escolha a sua agenda. No Android, se não abrir, use o botão 📅 Agenda de cada conta.</p>
     <button class="btn w full" onclick="baixaICS()">📅 Baixar agenda (.ics)</button></div>
   <div class="card"><b>🛒 Quanto gasta no dia a dia por mês?</b><p class="small muted">Mercado, farmácia, padaria... Serve para prever os próximos meses. Se deixar vazio, o app usa a média do que você anotou.</p>${fMoney('fMedio','Valor por mês', state.cfg.gastoMedio||'', "state.cfg.gastoMedio=num(this.value);save()")}</div>
+  <div class="card"><b>🔒 Proteção com senha (criptografia)</b>
+    <p class="small">${ENV?'<span class="ok"><b>✅ Ligada.</b></span> Seus dados ficam embaralhados neste aparelho, no GitHub e nas cópias. Só abre com a sua senha ou o código de recuperação.':'<span class="warn"><b>Desligada.</b></span> Quem pegar o celular desbloqueado consegue ver suas contas.'}</p>
+    <p class="small muted">Usa criptografia AES-256 (a mesma dos bancos). Ninguém lê seus dados sem a senha: nem o GitHub, nem quem fez o app. O app também se tranca sozinho depois de 3 minutos fora dele.</p>
+    ${ENV?`<div style="display:grid;gap:10px"><button class="btn full" onclick="travar()">🔒 Trancar agora</button><button class="btn w full" onclick="trocarSenha()">🔑 Trocar a senha</button><button class="btn w full" onclick="desligarSenha()">🔓 Tirar a senha</button></div>`:`<button class="btn g full" onclick="ligarSenha()">🔒 Proteger com senha</button>`}</div>
   <div class="card"><b>☁️ Cópia de segurança no GitHub</b>
     <p class="small"><span class="syncdot ${c?(SYNC.err?'err':'ok'):''}"></span>${c?(SYNC.err?'Erro: '+esc(SYNC.err):'Conectado'+(c.syncedAt?' • última cópia '+new Date(c.syncedAt).toLocaleString('pt-BR'):'')):'Não conectado — os dados ficam só neste aparelho.'}</p>
     ${c?`<div style="display:grid;gap:10px"><button class="btn g full" onclick="syncNow(true)">🔄 Sincronizar agora</button><button class="btn w full" onclick="if(confirm('Desconectar deste aparelho? Os dados continuam salvos no GitHub.')){syncSaveCfg(null);render()}">Desconectar</button></div>`
@@ -650,11 +677,15 @@ const AJUDA = [
  ['10. Letra, cores e zerar','Em <b>⚙️ Mais</b>: arraste a bolinha de <b>🔤 Tamanho da letra</b> até ficar confortável de ler. Em <b>🎨 Tema</b>, toque na cor que preferir (tem tema escuro e um de contraste alto, para quem enxerga pouco). Para começar do zero, use <b>🧹 Zerar o sistema</b>: baixe uma cópia antes, escreva ZERAR e confirme.'],
  ['11. Calendário','Na aba <b>📅 Calendário</b> aparece o mês inteiro. Bolinha <b>vermelha</b> = conta para pagar, <b>verde</b> = já pago, <b>amarela</b> = entra dinheiro, <b>azul</b> = gasto anotado. Toque num dia para ver embaixo tudo o que tem nele. Toque no item para mudar ou apagar, no círculo ⚪ para marcar como pago, e nos botões de baixo para colocar uma conta, gasto ou entrada naquele dia.'],
  ['12. Tipos de conta e de entrada','Ao cadastrar, escolha o tipo: casa, plano de saúde, remédios, carro (IPVA, licenciamento, seguro), seguros, pensão alimentícia, escola, dívidas. Aparecem <b>sugestões de nome</b>: é só tocar. Algumas já vêm prontas (IPVA em 3x, licenciamento uma vez). Nas entradas tem salário, aposentadoria, vale, 13º, pensão alimentícia, <b>seguro-desemprego</b> (escolha "Algumas vezes" e o número de parcelas), benefícios do governo, bico, aluguel e férias.'],
- ['13. Atualizar o app','Quando sair uma versão nova, aparece um aviso amarelo ✨ no topo. Para atualizar: toque em <b>Atualizar</b>, ou vá até o fim da tela e <b>deslize o dedo de baixo para cima</b> até aparecer "Solte para atualizar" (no topo da tela também dá para puxar para baixo). Em ⚙️ Mais tem o botão <b>🔄 Atualizar o app</b>. Seus dados continuam salvos.']
+ ['13. Atualizar o app','Quando sair uma versão nova, aparece um aviso amarelo ✨ no topo. Para atualizar: toque em <b>Atualizar</b>, ou vá até o fim da tela e <b>deslize o dedo de baixo para cima</b> até aparecer "Solte para atualizar" (no topo da tela também dá para puxar para baixo). Em ⚙️ Mais tem o botão <b>🔄 Atualizar o app</b>. Seus dados continuam salvos.'],
+ ['14. Senha e privacidade','Em <b>⚙️ Mais → 🔒 Proteção com senha</b>, escolha uma senha de 6 a 12 números. A partir daí os dados ficam <b>embaralhados (criptografados)</b>: só abrem com a sua senha. O app pede a senha ao abrir e se tranca sozinho depois de 3 minutos fora dele. Você recebe um <b>código de recuperação</b>: anote no caderno! Se esquecer a senha, toque em "Esqueci a senha" e use o código. Sem a senha e sem o código, ninguém consegue abrir os dados.']
 ].map(([t,d])=>`<details class="help"><summary>${t}</summary><div>${d}</div></details>`).join('');
 function instalar(){ if(!installEvt) return; installEvt.prompt(); installEvt.userChoice.finally(()=>{ installEvt=null; render(); }); }
-function exportar(){ const b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='contas-em-dia-copia-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); toast('Cópia baixada ✅'); }
-function importar(f){ if(!f) return; const rd=new FileReader(); rd.onload=()=>{ try{ const d=JSON.parse(rd.result); if(!d.v||!Array.isArray(d.contas)) throw 0; if(!confirm('Trocar os dados deste aparelho pelos do arquivo?')) return; state=normaliza(d); save(); toast('Dados restaurados ✅'); go('inicio'); }catch(e){ alert('Esse arquivo não é uma cópia do Contas em Dia.'); } }; rd.readAsText(f); }
+async function exportar(){ await SAVEQ; const txt = ENV ? localStorage.getItem(KEY) : JSON.stringify(state,null,2); const b=new Blob([txt],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='contas-em-dia-copia-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); toast('Cópia baixada ✅'); }
+function importar(f){ if(!f) return; const rd=new FileReader(); rd.onload=()=>{ try{ const d=JSON.parse(rd.result);
+      if(d.cripto){ if(!confirm('Esta cópia está protegida com senha. Trocar os dados deste aparelho pelos dela?')) return;
+        return abrirTrava(d, 'Digite a senha desta cópia', (dados, meta, chave) => { state=normaliza(dados); ENV=meta; DEK=chave; save(); toast('Dados restaurados ✅'); go('inicio'); }); }
+      if(!d.v||!Array.isArray(d.contas)) throw 0; if(!confirm('Trocar os dados deste aparelho pelos do arquivo?')) return; state=normaliza(d); save(); toast('Dados restaurados ✅'); go('inicio'); }catch(e){ alert('Esse arquivo não é uma cópia do Contas em Dia.'); } }; rd.readAsText(f); }
 
 /* ================= FORMULÁRIOS ================= */
 let shOk=null, shChange=null;
@@ -818,6 +849,7 @@ async function ativaAvisos(){
   if(p==='granted'){ localStorage.removeItem('contasEmDia.avisoDia'); avisar(true); render(); } else alert('Os avisos foram bloqueados. Dá para liberar nas configurações do navegador.');
 }
 async function avisar(forcar=false){
+  if(TRAVADO) return;
   if(!('Notification' in window) || Notification.permission!=='granted') return;
   const hoje=ymOf(HOJE)+'-'+hojeDia; if(!forcar && localStorage.getItem('contasEmDia.avisoDia')===hoje) return;
   const C=contasDoMes(hojeYM).filter(c=>!c.pago && c.dia<=hojeDia+1);
@@ -826,6 +858,129 @@ async function avisar(forcar=false){
   localStorage.setItem('contasEmDia.avisoDia',hoje);
   const opt={ body:txt, icon:'icon-192.png', badge:'icon-192.png', tag:'contas-hoje' };
   try{ const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) reg.showNotification('Contas em Dia', opt); else new Notification('Contas em Dia', opt); }catch(e){}
+}
+
+/* ================= SENHA E CRIPTOGRAFIA ================= */
+// AES-GCM 256 bits. A chave dos dados (DEK) é sorteada e guardada "embrulhada" por uma chave
+// derivada da senha (PBKDF2-SHA256) e outra derivada do código de recuperação.
+const ITER = 310000, TE = new TextEncoder(), TD = new TextDecoder();
+function b64e(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+function b64d(s){ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function kek(segredo, sal, iter){ const base=await crypto.subtle.importKey('raw', TE.encode(segredo), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt:sal, iterations:iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['wrapKey','unwrapKey']); }
+async function embrulha(dek, k){ const iv=rnd(12); return { iv:b64e(iv), k:b64e(await crypto.subtle.wrapKey('raw', dek, k, {name:'AES-GCM', iv})) }; }
+const desembrulha = (w, k) => crypto.subtle.unwrapKey('raw', b64d(w.k), k, {name:'AES-GCM', iv:b64d(w.iv)}, {name:'AES-GCM', length:256}, true, ['encrypt','decrypt']);
+const meta = e => ({ cripto:1, v:1, app:'contasEmDia', iter:e.iter, sPin:e.sPin, wPin:e.wPin, sRec:e.sRec, wRec:e.wRec });
+async function cifra(txt, dek, env, up){ const iv=rnd(12); const ct=await crypto.subtle.encrypt({name:'AES-GCM', iv}, dek, TE.encode(txt)); return { ...meta(env), updatedAt:up, iv:b64e(iv), ct:b64e(ct) }; }
+async function decifra(env, dek){ const pt=await crypto.subtle.decrypt({name:'AES-GCM', iv:b64d(env.iv)}, dek, b64d(env.ct)); return JSON.parse(TD.decode(pt)); }
+const normRec = c => String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+function novoCodigo(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r=rnd(16); let c=''; for(let i=0;i<16;i++){ c+=A[r[i]%32]; if(i%4===3 && i<15) c+='-'; } return c; }
+async function abreComSenha(env, pin){ return desembrulha(env.wPin, await kek(pin, b64d(env.sPin), env.iter)); }
+async function abreComCodigo(env, cod){ return desembrulha(env.wRec, await kek(normRec(cod), b64d(env.sRec), env.iter)); }
+
+// ----- ligar / trocar / desligar -----
+const pinOk = p => /^\d{6,12}$/.test(p);
+const fPin = (id,l) => `<div class="fld"><label for="${id}">${l}</label><input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="••••••" style="letter-spacing:6px;font-size:1.4rem;text-align:center"></div>`;
+function ligarSenha(){
+  sheet('🔒 Proteger com senha', `<p>Escolha uma senha <b>só de números</b>, com <b>6 a 12 números</b>. Ela vai ser pedida sempre que abrir o app.</p>
+    <div class="alert a"><div class="ic">⚠️</div><div>Não use data de nascimento nem 123456. Se esquecer a senha <b>e</b> o código de recuperação, ninguém consegue abrir os dados.</div></div>
+    ${fPin('pA','Nova senha')}${fPin('pB','Repita a senha')}`, () => {
+    const a=getv('pA'), b=getv('pB');
+    if(!pinOk(a)){ alert('A senha precisa ter de 6 a 12 números.'); return false; }
+    if(a!==b){ alert('As duas senhas não são iguais.'); return false; }
+    if(/^(\d)\1+$/.test(a) || '0123456789012'.includes(a) || '9876543210987'.includes(a)){ alert('Essa senha é fácil demais de adivinhar. Escolha outra.'); return false; }
+    (async () => {
+      toast('Protegendo os dados... 🔒');
+      const dek = await crypto.subtle.generateKey({name:'AES-GCM', length:256}, true, ['encrypt','decrypt']);
+      const cod = novoCodigo(), sPin=rnd(16), sRec=rnd(16);
+      const env = { iter:ITER, sPin:b64e(sPin), sRec:b64e(sRec), wPin: await embrulha(dek, await kek(a, sPin, ITER)), wRec: await embrulha(dek, await kek(normRec(cod), sRec, ITER)) };
+      ENV = meta(env); DEK = dek; save();
+      mostraCodigo(cod);
+    })();
+  }, '🔒 Ligar proteção');
+}
+function mostraCodigo(cod){
+  sheet('📝 Anote o código de recuperação', `<p>Se um dia esquecer a senha, este código abre os seus dados. <b>Escreva no caderno</b> ou tire um print e guarde em lugar seguro.</p>
+    <div class="preview" style="text-align:center;font-size:1.35rem;letter-spacing:2px;user-select:all">${cod}</div>
+    <button class="btn w full" style="margin-top:10px" onclick="navigator.clipboard&&navigator.clipboard.writeText('${cod}').then(()=>toast('Código copiado'))">📋 Copiar código</button>
+    ${fChips('pAnot','Já anotou?', {sim:'✅ Sim, anotei o código'}, '')}`,
+    () => { if(getv('pAnot')!=='sim'){ alert('Anote o código e toque em "Sim, anotei".'); return false; } toast('Proteção ligada 🔒'); render(); }, 'Pronto');
+}
+function trocarSenha(){
+  sheet('🔑 Trocar a senha', fPin('pV','Senha atual') + fPin('pA','Nova senha') + fPin('pB','Repita a nova senha'), () => {
+    const v=getv('pV'), a=getv('pA'), b=getv('pB');
+    if(!pinOk(a) || a!==b){ alert('A nova senha precisa ter de 6 a 12 números e ser igual nas duas vezes.'); return false; }
+    (async () => { try{ await abreComSenha(ENV, v); }catch(e){ alert('Senha atual errada.'); return; }
+      const sPin=rnd(16); ENV = { ...ENV, sPin:b64e(sPin), wPin: await embrulha(DEK, await kek(a, sPin, ENV.iter)) }; save(); fechar(); toast('Senha trocada ✅'); render(); })();
+    return false;
+  }, '🔑 Trocar');
+}
+function desligarSenha(){
+  sheet('🔓 Tirar a senha', `<p>Os dados voltam a ficar sem proteção neste aparelho, no GitHub e nas cópias.</p>` + fPin('pV','Digite a senha atual'), () => {
+    const v=getv('pV');
+    (async () => { try{ await abreComSenha(ENV, v); }catch(e){ alert('Senha errada.'); return; }
+      ENV=null; DEK=null; save(); fechar(); toast('Senha removida'); render(); })();
+    return false;
+  }, '🔓 Tirar a senha', );
+}
+function travar(){ if(!ENV) return; SAVEQ.then(()=>{ ENV_PEND = JSON.parse(localStorage.getItem(KEY)); TRAVADO=true; state=blank(); DEK=null; fechar(); render(); abrirTrava(ENV_PEND, null, desbloqueado); }); }
+function desbloqueado(dados, m, k){ state=normaliza(dados); ENV=m; DEK=k; ENV_PEND=null; render(); syncNow(); setTimeout(avisar, 800); }
+
+// ----- tela de senha -----
+let TRV = { env:null, ok:null, pin:'', erros:0, espera:0 };
+function abrirTrava(env, msg, ok){
+  TRV = { env, ok, pin:'', erros:0, espera:0, msg };
+  let el = $('#trava'); if(!el){ el=document.createElement('div'); el.id='trava'; document.body.appendChild(el); }
+  el.className='trava'; desenhaTrava();
+}
+function desenhaTrava(modoCodigo=false){
+  const el=$('#trava'); if(!el) return;
+  const teclas=['1','2','3','4','5','6','7','8','9','⌫','0','✓'];
+  el.innerHTML = `<div class="tv-in">
+    <div class="coin" style="width:70px;height:70px;margin:0 auto"><div class="face" style="font-size:1.2rem">🔒</div><div class="face f2">R$</div></div>
+    <h2 style="text-align:center;margin:12px 0 4px">Contas em Dia</h2>
+    <p class="muted" style="text-align:center;margin:0 0 12px">${esc(TRV.msg || 'Digite sua senha para abrir')}</p>
+    ${modoCodigo ? `<div class="fld"><label for="tvCod">Código de recuperação</label><input id="tvCod" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" style="text-align:center;letter-spacing:2px"></div>
+       <button class="btn g full" onclick="tvCodigo()">🔓 Abrir com o código</button>
+       <button class="btn w full" style="margin-top:10px" onclick="desenhaTrava(false)">Voltar para a senha</button>`
+    : `<div class="tv-dots" id="tvDots">${'<i></i>'.repeat(Math.max(6,TRV.pin.length))}</div>
+       <div class="tv-msg" id="tvMsg"></div>
+       <div class="tv-pad">${teclas.map(t=>`<button class="${t==='✓'?'ok':''}" onclick="tvTecla('${t}')" aria-label="${t==='⌫'?'Apagar':t==='✓'?'Entrar':t}">${t}</button>`).join('')}</div>
+       <button class="btn w full" style="margin-top:14px" onclick="desenhaTrava(true)">Esqueci a senha</button>`}
+    ${TRV.ok===desbloqueado ? `<button class="tv-link" onclick="tvZerar()">Apagar tudo e começar do zero</button>` : `<button class="tv-link" onclick="tvCancelar()">Cancelar</button>`}
+  </div>`;
+  tvPinta();
+}
+function tvPinta(){ const d=$('#tvDots'); if(!d) return; d.innerHTML='<i></i>'.repeat(Math.max(6,TRV.pin.length)); [...d.children].forEach((x,i)=>x.classList.toggle('on', i<TRV.pin.length)); }
+function tvMsg(t, ruim){ const m=$('#tvMsg'); if(m){ m.textContent=t; m.className='tv-msg'+(ruim?' bad':''); } }
+function tvTecla(t){
+  if(Date.now()<TRV.espera){ tvMsg('Espere '+Math.ceil((TRV.espera-Date.now())/1000)+' segundos', true); return; }
+  if(t==='⌫') TRV.pin=TRV.pin.slice(0,-1);
+  else if(t==='✓') return tvEntrar();
+  else if(TRV.pin.length<12) TRV.pin+=t;
+  tvPinta(); tvMsg('');
+}
+async function tvEntrar(){
+  if(TRV.pin.length<6){ tvMsg('A senha tem pelo menos 6 números', true); return; }
+  tvMsg('Abrindo... 🔓');
+  try{ const k=await abreComSenha(TRV.env, TRV.pin); await tvAbriu(k); }
+  catch(e){ TRV.erros++; TRV.pin=''; tvPinta(); const tr=$('.tv-in'); tr.classList.remove('treme'); void tr.offsetWidth; tr.classList.add('treme');
+    if(TRV.erros>=5){ TRV.espera=Date.now()+30000; tvMsg('Muitas tentativas. Espere 30 segundos.', true); } else tvMsg('Senha errada. Tente de novo.', true); }
+}
+async function tvCodigo(){
+  const c=getv('tvCod'); if(normRec(c).length!==16){ alert('O código tem 16 letras e números.'); return; }
+  try{ const k=await abreComCodigo(TRV.env, c); await tvAbriu(k); toast('Aberto com o código. Que tal trocar a senha? ⚙️'); setTimeout(()=>{ go('mais'); }, 600); }
+  catch(e){ alert('Código errado.'); }
+}
+async function tvAbriu(k){
+  const dados = await decifra(TRV.env, k); const ok=TRV.ok, m=meta(TRV.env);
+  TRAVADO=false; $('#trava').remove(); ok(dados, m, k);
+}
+function tvCancelar(){ $('#trava').remove(); }
+function tvZerar(){
+  if(prompt('Isso APAGA TODOS os dados deste aparelho. Para confirmar, escreva ZERAR')?.trim().toUpperCase()!=='ZERAR') return;
+  localStorage.removeItem(KEY); syncSaveCfg(null); location.reload();
 }
 
 /* ================= BACKUP GITHUB (GIST) ================= */
@@ -846,17 +1001,24 @@ async function syncRead(){
   }catch(e){ if(e.status===404) return null; throw e; }
 }
 async function syncWrite(){
-  const files = { [SYNC.FILE]: { content: JSON.stringify(state) } };
+  await SAVEQ;
+  const files = { [SYNC.FILE]: { content: ENV ? localStorage.getItem(KEY) : JSON.stringify(state) } };
   if(!SYNC.cfg.id){ const g = await (await gh('/gists',{ method:'POST', body:JSON.stringify({ description:'Contas em Dia: dados (não apague) • '+state.appId, public:false, files }) })).json(); SYNC.cfg.id=g.id; }
   else await gh('/gists/'+SYNC.cfg.id, { method:'PATCH', body:JSON.stringify({ files }) });
   SYNC.cfg.syncedAt = Date.now(); syncSaveCfg(SYNC.cfg);
 }
 async function syncNow(manual=false){
-  if(!SYNC.cfg || SYNC.busy) return; SYNC.busy=true; pill('busy');
+  if(!SYNC.cfg || SYNC.busy || TRAVADO) return; SYNC.busy=true; pill('busy');
   try{
     const R = await syncRead();
     if(!R) await syncWrite();
-    else if((R.updatedAt||0) > (state.updatedAt||0)){ state=normaliza(R); localStorage.setItem(KEY, JSON.stringify(state)); SYNC.cfg.syncedAt=Date.now(); syncSaveCfg(SYNC.cfg); render(); }
+    else if((R.updatedAt||0) > (state.updatedAt||0)){
+      if(R.cripto){
+        let dados=null; if(DEK){ try{ dados=await decifra(R, DEK); }catch(e){} }
+        if(!dados){ SYNC.busy=false; abrirTrava(R, 'A cópia do GitHub foi protegida com senha em outro aparelho. Digite a senha.', (d, meta, chave)=>{ state=normaliza(d); ENV=meta; DEK=chave; persist(); render(); }); return; }
+        state=normaliza(dados); ENV=meta(R);
+      } else { state=normaliza(R); ENV=null; DEK=null; }
+      persist(); SYNC.cfg.syncedAt=Date.now(); syncSaveCfg(SYNC.cfg); render(); }
     else if((state.updatedAt||0) > (R.updatedAt||0)) await syncWrite();
     else { SYNC.cfg.syncedAt=Date.now(); syncSaveCfg(SYNC.cfg); }
     SYNC.err=''; if(manual) toast('Sincronizado ☁️✅');
@@ -872,12 +1034,18 @@ async function syncConnect(){
   if(!/^(ghp_|github_pat_)/.test(token)){ alert('Cole o token que começa com ghp_'); return; }
   syncSaveCfg({ token, id:id||undefined });
   if(id){ // outro aparelho: puxa os dados da nuvem primeiro
-    try{ const R=await syncRead(); if(R && confirm('Encontrei uma cópia no GitHub. Usar os dados dela neste aparelho?')){ state=normaliza(R); localStorage.setItem(KEY, JSON.stringify(state)); } }catch(e){}
+    try{ const R=await syncRead(); if(R && confirm('Encontrei uma cópia no GitHub. Usar os dados dela neste aparelho?')){
+      if(R.cripto) return abrirTrava(R, 'Digite a senha dos seus dados', (d, m, k)=>{ state=normaliza(d); ENV=m; DEK=k; persist(); render(); syncNow(true); });
+      state=normaliza(R); ENV=null; DEK=null; persist(); } }catch(e){}
   }
   await syncNow(true); render();
 }
 setInterval(()=>syncNow(), 60000);
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ syncNow(); avisar(); checaVersao(); } });
+let saiuEm = 0;
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden){ saiuEm = Date.now(); return; }
+  if(ENV && !TRAVADO && saiuEm && Date.now()-saiuEm > 3*60*1000){ travar(); return; } // bloqueia depois de 3 min fora do app
+  syncNow(); avisar(); checaVersao(); });
 window.addEventListener('online', ()=>syncNow());
 
 /* ================= ATUALIZAÇÃO ================= */
@@ -898,7 +1066,7 @@ function mostraNova(){
 }
 async function atualizarApp(){
   toast('Atualizando... 🔄');
-  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  try{ await SAVEQ; }catch(e){}
   try{
     if('caches' in window){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) await reg.update().catch(()=>{});
@@ -947,7 +1115,7 @@ function confete(origem){
 
 /* ================= INICIAR ================= */
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
-pill(); render(); syncNow(); setTimeout(avisar, 1500); setTimeout(checaVersao, 2000); setInterval(checaVersao, 10*60*1000);
+pill(); render(); if(TRAVADO) abrirTrava(ENV_PEND, null, desbloqueado); syncNow(); setTimeout(avisar, 1500); setTimeout(checaVersao, 2000); setInterval(checaVersao, 10*60*1000);
 </script>
 </body>
 </html>
