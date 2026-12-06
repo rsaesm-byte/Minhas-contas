@@ -134,6 +134,13 @@ details.help div{padding:0 16px 14px}
 .syncdot.ok{background:#12895a}.syncdot.err{background:#cf3434}.syncdot.busy{background:#f0a500;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.3}}
 .float{animation:float 3s ease-in-out infinite}@keyframes float{50%{transform:translateY(-6px)}}
+/* atualização */
+.puxa{position:fixed;left:50%;z-index:60;transform:translateX(-50%);background:var(--card);color:var(--ink);border-radius:99px;padding:10px 18px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.2);display:flex;gap:8px;align-items:center;pointer-events:none;opacity:0;transition:opacity .15s}
+.puxa.top{top:calc(70px + env(safe-area-inset-top))}.puxa.bot{bottom:calc(96px + env(safe-area-inset-bottom))}
+.puxa .seta{display:inline-block;transition:transform .2s;font-size:1.2rem}.puxa.pronto{background:var(--green);color:#fff}
+.novaver{position:relative;margin:0 14px 10px;border-radius:18px;padding:12px 14px;background:linear-gradient(135deg,#ffd54a,#ffb020);color:#3d2a00;font-weight:700;display:flex;gap:10px;align-items:center;box-shadow:0 5px 0 #c98400;animation:pop .4s both}
+.novaver .btn{min-height:44px;padding:8px 12px;font-size:.85rem;flex:none}
+.gira{display:inline-block;animation:gira 1s linear infinite}@keyframes gira{to{transform:rotate(360deg)}}
 /* calendário */
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .cal .wd{text-align:center;font-size:.72rem;font-weight:800;color:var(--mut);padding:2px 0}
@@ -181,7 +188,9 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
   <div id="mesTxt"></div>
   <button onclick="mudaMes(1)" aria-label="Próximo mês">›</button>
 </div>
+<div id="novaVer" class="novaver hidden"></div>
 <main id="view"></main>
+<div id="puxa" class="puxa"><span class="seta">↑</span><span class="txt"></span></div>
 <nav class="tabs" id="tabs">
   <button data-t="inicio" onclick="go('inicio')"><span>🏠</span>Início</button>
   <button data-t="calendario" onclick="go('calendario')"><span>📅</span>Calendário</button>
@@ -207,6 +216,7 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
 /* ================= DADOS ================= */
 const KEY = 'contasEmDia.dados.v1';
 const APP_NOME = 'Contas em Dia';
+const APP_VERSAO = '1.4';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function blank(){ return { v:1, appId:uid(), updatedAt:0, rendas:[], contas:[], cartoes:[], compras:[], gastos:[], pagos:{}, sobra:{}, cfg:{ fonte:18, tema:'classico', gastoMedio:0 } }; }
 function normaliza(s){ const b = blank(); const o = Object.assign(b, s || {}); o.cfg = Object.assign(blank().cfg, o.cfg || {}); if(o.cfg.big && !s.cfg.fonte) o.cfg.fonte = 21; delete o.cfg.big; return o; }
@@ -600,6 +610,8 @@ function vMais(){
   return `<h2>⚙️ Mais opções</h2>
   <div class="card"><b>📲 Instalar no celular</b>
     ${installEvt?`<button class="btn g full" style="margin-top:10px" onclick="instalar()">📲 Instalar o app agora</button>`:`<p class="small muted">${matchMedia('(display-mode: standalone)').matches?'✅ O app já está instalado.':'No Chrome: toque nos <b>3 pontinhos ⋮</b> → <b>Instalar app</b> (ou "Adicionar à tela inicial"). No Firefox: <b>⋮</b> → <b>Instalar</b>. No iPhone (Safari): botão <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.'}</p>`}</div>
+  <div class="card"><b>🔄 Atualizar o app</b><p class="small muted">Versão instalada: <b>${APP_VERSAO}</b>${NOVA?` • <b class="ok">nova versão ${esc(NOVA.versao)} disponível!</b>`:''}<br>Também dá para atualizar <b>deslizando o dedo de baixo para cima</b> no fim da tela (ou puxando para baixo no topo). Seus dados não se perdem.</p>
+    <button class="btn ${NOVA?'g':'w'} full" onclick="atualizarApp()">${NOVA?'✨ Atualizar para a versão '+esc(NOVA.versao):'🔄 Procurar atualização e recarregar'}</button></div>
   <div class="card"><b>🔤 Tamanho da letra</b> <span class="muted small">— arraste a bolinha</span>
     <div class="fonte"><b style="font-size:15px">A</b><input type="range" min="14" max="28" step="1" value="${state.cfg.fonte||18}" oninput="mudaFonte(this.value)" aria-label="Tamanho da letra"><b style="font-size:28px">A</b></div>
     <div class="amostra"><b id="fonteTxt">${nivelFonte(state.cfg.fonte||18)}</b><div>Exemplo: Luz vence dia 5 — R$ 182,40</div></div></div>
@@ -622,7 +634,7 @@ function vMais(){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn w" onclick="exportar()">⬇️ Baixar cópia</button><button class="btn w" onclick="$('#fileIn').click()">⬆️ Restaurar</button></div>
     <input type="file" id="fileIn" accept=".json,application/json" class="hidden" onchange="importar(this.files[0])"></div>
   <h2>❓ Como usar</h2>${AJUDA}
-  <div class="card small muted">ID deste app: <b>${esc(state.appId)}</b><br>Versão 1.3 • ${APP_NOME}</div>
+  <div class="card small muted">ID deste app: <b>${esc(state.appId)}</b><br>Versão ${APP_VERSAO} • ${APP_NOME}</div>
   <div class="card"><b>🧹 Zerar o sistema</b><p class="small muted">Apaga tudo e deixa o app como novo, para começar do zero ou entregar para outra pessoa.</p><button class="btn r full" onclick="zerar()">🧹 Zerar o sistema</button></div>`;
 }
 const AJUDA = [
@@ -637,7 +649,8 @@ const AJUDA = [
  ['9. Não perder os dados','Os dados ficam salvos sozinhos no celular. Para ter uma cópia segura, use <b>☁️ GitHub</b> (sincroniza sozinho) ou <b>💾 Baixar cópia</b> e guarde o arquivo. Se trocar de celular, é só restaurar.'],
  ['10. Letra, cores e zerar','Em <b>⚙️ Mais</b>: arraste a bolinha de <b>🔤 Tamanho da letra</b> até ficar confortável de ler. Em <b>🎨 Tema</b>, toque na cor que preferir (tem tema escuro e um de contraste alto, para quem enxerga pouco). Para começar do zero, use <b>🧹 Zerar o sistema</b>: baixe uma cópia antes, escreva ZERAR e confirme.'],
  ['11. Calendário','Na aba <b>📅 Calendário</b> aparece o mês inteiro. Bolinha <b>vermelha</b> = conta para pagar, <b>verde</b> = já pago, <b>amarela</b> = entra dinheiro, <b>azul</b> = gasto anotado. Toque num dia para ver embaixo tudo o que tem nele. Toque no item para mudar ou apagar, no círculo ⚪ para marcar como pago, e nos botões de baixo para colocar uma conta, gasto ou entrada naquele dia.'],
- ['12. Tipos de conta e de entrada','Ao cadastrar, escolha o tipo: casa, plano de saúde, remédios, carro (IPVA, licenciamento, seguro), seguros, pensão alimentícia, escola, dívidas. Aparecem <b>sugestões de nome</b>: é só tocar. Algumas já vêm prontas (IPVA em 3x, licenciamento uma vez). Nas entradas tem salário, aposentadoria, vale, 13º, pensão alimentícia, <b>seguro-desemprego</b> (escolha "Algumas vezes" e o número de parcelas), benefícios do governo, bico, aluguel e férias.']
+ ['12. Tipos de conta e de entrada','Ao cadastrar, escolha o tipo: casa, plano de saúde, remédios, carro (IPVA, licenciamento, seguro), seguros, pensão alimentícia, escola, dívidas. Aparecem <b>sugestões de nome</b>: é só tocar. Algumas já vêm prontas (IPVA em 3x, licenciamento uma vez). Nas entradas tem salário, aposentadoria, vale, 13º, pensão alimentícia, <b>seguro-desemprego</b> (escolha "Algumas vezes" e o número de parcelas), benefícios do governo, bico, aluguel e férias.'],
+ ['13. Atualizar o app','Quando sair uma versão nova, aparece um aviso amarelo ✨ no topo. Para atualizar: toque em <b>Atualizar</b>, ou vá até o fim da tela e <b>deslize o dedo de baixo para cima</b> até aparecer "Solte para atualizar" (no topo da tela também dá para puxar para baixo). Em ⚙️ Mais tem o botão <b>🔄 Atualizar o app</b>. Seus dados continuam salvos.']
 ].map(([t,d])=>`<details class="help"><summary>${t}</summary><div>${d}</div></details>`).join('');
 function instalar(){ if(!installEvt) return; installEvt.prompt(); installEvt.userChoice.finally(()=>{ installEvt=null; render(); }); }
 function exportar(){ const b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='contas-em-dia-copia-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); toast('Cópia baixada ✅'); }
@@ -864,8 +877,56 @@ async function syncConnect(){
   await syncNow(true); render();
 }
 setInterval(()=>syncNow(), 60000);
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ syncNow(); avisar(); } });
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ syncNow(); avisar(); checaVersao(); } });
 window.addEventListener('online', ()=>syncNow());
+
+/* ================= ATUALIZAÇÃO ================= */
+let NOVA = null;
+const maior = (a,b) => { const x=String(a).split('.').map(Number), y=String(b).split('.').map(Number); for(let i=0;i<Math.max(x.length,y.length);i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)>(y[i]||0); } return false; };
+async function checaVersao(){
+  if(location.protocol!=='https:' && location.hostname!=='localhost') return;
+  try{
+    const r = await fetch('version.json?t='+Date.now(), {cache:'no-store'}); if(!r.ok) return;
+    const v = await r.json();
+    if(v.versao && maior(v.versao, APP_VERSAO)){ NOVA=v; mostraNova(); if(aba==='mais' && $('#sheet').classList.contains('hidden')) render(); }
+  }catch(e){}
+}
+function mostraNova(){
+  const b=$('#novaVer'); if(!NOVA){ b.classList.add('hidden'); return; }
+  b.innerHTML = `<div style="font-size:1.6rem">✨</div><div style="flex:1"><div>Nova versão ${esc(NOVA.versao)} disponível!</div><div class="small" style="font-weight:600">${NOVA.novidades?esc(NOVA.novidades)+' • ':''}Deslize de baixo para cima ou toque em Atualizar.</div></div><button class="btn g" onclick="atualizarApp()">Atualizar</button>`;
+  b.classList.remove('hidden');
+}
+async function atualizarApp(){
+  toast('Atualizando... 🔄');
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  try{
+    if('caches' in window){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) await reg.update().catch(()=>{});
+  }catch(e){}
+  setTimeout(()=>location.reload(), 400);
+}
+// gesto: no fim da tela, deslizar de baixo para cima • no topo, puxar para baixo
+(function(){
+  const ind=$('#puxa'), LIM=90; let y0=null, modo=null, dist=0;
+  const noFim = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const noTopo = () => scrollY <= 0;
+  addEventListener('touchstart', e => { if(!$('#sheet').classList.contains('hidden') || e.touches.length>1){ y0=null; return; } y0=e.touches[0].clientY; modo=null; dist=0; }, {passive:true});
+  addEventListener('touchmove', e => {
+    if(y0===null) return; const dy=e.touches[0].clientY-y0;
+    if(!modo){ if(dy<-8 && noFim()) modo='bot'; else if(dy>8 && noTopo()) modo='top'; else if(Math.abs(dy)>8){ y0=null; return; } else return; }
+    dist = modo==='bot' ? -dy : dy; if(dist<0){ dist=0; }
+    const pronto = dist>LIM;
+    ind.className = 'puxa '+modo+(pronto?' pronto':''); ind.style.opacity = Math.min(1, dist/40);
+    ind.querySelector('.seta').textContent = modo==='bot' ? '↑' : '↓';
+    ind.querySelector('.seta').style.transform = pronto ? 'rotate(180deg)' : '';
+    ind.querySelector('.txt').textContent = pronto ? 'Solte para atualizar' : (modo==='bot'?'Deslize para cima para atualizar':'Puxe para atualizar');
+  }, {passive:true});
+  addEventListener('touchend', () => {
+    if(modo && dist>LIM){ ind.className='puxa '+modo+' pronto'; ind.querySelector('.seta').innerHTML='<span class="gira">🔄</span>'; ind.querySelector('.txt').textContent='Atualizando...'; atualizarApp(); }
+    else ind.style.opacity=0;
+    y0=null; modo=null; dist=0;
+  });
+})();
 
 /* ================= EFEITOS ================= */
 function ligaTilt(){
@@ -886,7 +947,7 @@ function confete(origem){
 
 /* ================= INICIAR ================= */
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
-pill(); render(); syncNow(); setTimeout(avisar, 1500);
+pill(); render(); syncNow(); setTimeout(avisar, 1500); setTimeout(checaVersao, 2000); setInterval(checaVersao, 10*60*1000);
 </script>
 </body>
 </html>
