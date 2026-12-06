@@ -247,7 +247,7 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
 /* ================= DADOS ================= */
 const KEY = 'contasEmDia.dados.v1';
 const APP_NOME = 'Contas em Dia';
-const APP_VERSAO = '1.6.1';
+const APP_VERSAO = '1.6.2';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function blank(){ return { v:1, appId:uid(), updatedAt:0, rendas:[], contas:[], cartoes:[], compras:[], gastos:[], pagos:{}, sobra:{}, cfg:{ fonte:18, tema:'classico', gastoMedio:0 } }; }
 function normaliza(s){ const b = blank(); const o = Object.assign(b, s || {}); o.cfg = Object.assign(blank().cfg, o.cfg || {}); if(o.cfg.big && !s.cfg.fonte) o.cfg.fonte = 21; delete o.cfg.big; return o; }
