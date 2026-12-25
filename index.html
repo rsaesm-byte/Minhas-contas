@@ -247,7 +247,7 @@ html[data-tema=contraste] .card,html[data-tema=contraste] .month,html[data-tema=
 /* ================= DADOS ================= */
 const KEY = 'contasEmDia.dados.v1';
 const APP_NOME = 'Contas em Dia';
-const APP_VERSAO = '1.6.3';
+const APP_VERSAO = '1.6.4';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function blank(){ return { v:1, appId:uid(), updatedAt:0, rendas:[], contas:[], cartoes:[], compras:[], gastos:[], pagos:{}, sobra:{}, cfg:{ fonte:18, tema:'classico', gastoMedio:0 } }; }
 function normaliza(s){ const b = blank(); const o = Object.assign(b, s || {}); o.cfg = Object.assign(blank().cfg, o.cfg || {}); if(o.cfg.big && !s.cfg.fonte) o.cfg.fonte = 21; delete o.cfg.big; return o; }
@@ -729,8 +729,8 @@ function vMais(){
     <p class="small muted">Usa criptografia AES-256 (a mesma dos bancos). Ninguém lê seus dados sem a senha: nem o GitHub, nem quem fez o app. O app também se tranca sozinho depois de 3 minutos fora dele.</p>
     ${ENV?`<div style="display:grid;gap:10px"><button class="btn full" onclick="travar()">🔒 Trancar agora</button><button class="btn w full" onclick="trocarSenha()">🔑 Trocar a senha</button><button class="btn w full" onclick="desligarSenha()">🔓 Tirar a senha</button></div>`:`<button class="btn g full" onclick="ligarSenha()">🔒 Proteger com senha</button>`}</div>
   <div class="card"><b>☁️ Cópia de segurança no GitHub</b>
-    <p class="small"><span class="syncdot ${c?(SYNC.err?'err':'ok'):''}"></span>${c?(SYNC.err?'Erro: '+esc(SYNC.err):'Conectado'+(c.syncedAt?' • última cópia '+new Date(c.syncedAt).toLocaleString('pt-BR'):'')):'Não conectado — os dados ficam só neste aparelho.'}</p>
-    ${c?`<div style="display:grid;gap:10px"><button class="btn g full" onclick="syncNow(true)">🔄 Sincronizar agora</button><button class="btn w full" onclick="if(confirm('Desconectar deste aparelho? Os dados continuam salvos no GitHub.')){syncSaveCfg(null);render()}">Desconectar</button></div>`
+    <p class="small"><span class="syncdot ${c?(SYNC.err?'err':'ok'):''}"></span>${c?(SYNC.err?'<b class="bad">'+esc(SYNC.err)+'</b><br><span class="muted">'+esc(SYNC.dica||'')+'</span>':'Conectado'+(c.syncedAt?' • última cópia '+new Date(c.syncedAt).toLocaleString('pt-BR'):'')):'Não conectado — os dados ficam só neste aparelho.'}</p>
+    ${c?`<div style="display:grid;gap:10px"><button class="btn g full" onclick="syncNow(true)">🔄 Sincronizar agora</button><button class="btn w full" onclick="if(confirm('Desconectar deste aparelho? Os dados continuam salvos no GitHub.')){syncSaveCfg(null);render()}">Desconectar ${SYNC.err?'(para colar outro token)':''}</button></div>`
       :`<p class="small muted">Com isso os dados ficam guardados na sua conta do GitHub (em um Gist privado) e aparecem em outro celular ou computador. Crie o token <a href="https://github.com/settings/tokens/new?scopes=gist&description=Contas%20em%20Dia" target="_blank" rel="noopener">neste link</a> (só a caixa <b>gist</b> marcada), copie o código <b>ghp_...</b> e cole abaixo.</p>
       ${fText('fTok','Token do GitHub','', 'ghp_...','password')}
       ${fText('fGid','Código do Gist (só se já tiver cópia em outro aparelho)','', 'deixe vazio na primeira vez')}
@@ -1111,9 +1111,25 @@ function syncSaveCfg(c){ SYNC.cfg=c; SYNC.err=''; c ? localStorage.setItem(SYNC.
 function pill(st){ const p=$('#syncPill'); if(!p) return; const c=SYNC.cfg; let cls='', t='Salvo neste aparelho';
   if(c){ if(st==='busy'){cls='busy';t='Sincronizando...'} else if(SYNC.err){cls='err';t='Erro na cópia ☁️'} else {cls='ok';t='Cópia no GitHub ✓'} }
   p.innerHTML=`<span class="syncdot ${cls}"></span>${t}`; }
-async function gh(path, opt={}){
-  const r = await fetch('https://api.github.com'+path, { ...opt, headers:{ Accept:'application/vnd.github+json', Authorization:'Bearer '+SYNC.cfg.token, 'Content-Type':'application/json' } });
-  if(!r.ok){ const e=new Error('github '+r.status); e.status=r.status; throw e; } return r;
+async function gh(path, opt={}, token){
+  let r;
+  try{ r = await fetch('https://api.github.com'+path, { ...opt, cache:'no-store', headers:{ Accept:'application/vnd.github+json', Authorization:'Bearer '+(token||SYNC.cfg.token), ...(opt.body?{'Content-Type':'application/json'}:{}) } }); }
+  catch(x){ const e=new Error('rede'); e.status=0; throw e; }
+  if(!r.ok){ const e=new Error('github '+r.status); e.status=r.status; e.path=path; e.metodo=opt.method||'GET';
+    try{ e.msg=(await r.json()).message||''; }catch(x){ e.msg=''; }
+    e.resta=r.headers.get('x-ratelimit-remaining'); e.escopos=r.headers.get('x-oauth-scopes'); throw e; }
+  return r;
+}
+// traduz o erro do GitHub para algo que a pessoa entende e sabe resolver
+function explicaErro(e){
+  if(!navigator.onLine || e.status===0) return { t:'Sem internet ou o GitHub não respondeu.', d:'Confira a internet. O app tenta de novo sozinho a cada minuto.' };
+  if(e.status===401) return { t:'O token foi recusado (errado, apagado ou vencido).', d:'Gere um token novo no GitHub (só com a caixa "gist" marcada) e conecte de novo.' };
+  if(e.status===403 && e.resta==='0') return { t:'O GitHub pediu para esperar um pouco (limite de uso).', d:'Espere alguns minutos. O app tenta de novo sozinho.' };
+  if((e.status===403 || e.status===404) && e.metodo==='POST') return { t:'O token não tem permissão para criar a cópia (Gist).', d:'Gere outro token marcando a caixa "gist". Se usou um token "Fine-grained", em Account permissions coloque Gists = Read and write.' };
+  if(e.status===403) return { t:'O token não tem permissão para mexer na cópia (Gist).', d:'Gere outro token marcando a caixa "gist" e conecte de novo.' };
+  if(e.status===404) return { t:'A cópia (Gist) não foi encontrada.', d:'Confira o código do Gist ou deixe esse campo vazio para criar uma cópia nova.' };
+  if(e.status===422) return { t:'O GitHub recusou os dados enviados.', d:'Toque em "Sincronizar agora". Se continuar, baixe uma cópia em arquivo e me avise.' };
+  return { t:'Erro do GitHub ('+(e.status||'?')+(e.msg?': '+e.msg:'')+').', d:'Toque em "Sincronizar agora" para tentar de novo.' };
 }
 async function syncRead(){
   if(!SYNC.cfg.id) return null;
@@ -1124,8 +1140,10 @@ async function syncRead(){
 async function syncWrite(){
   await SAVEQ;
   const files = { [SYNC.FILE]: { content: ENV ? localStorage.getItem(KEY) : JSON.stringify(state) } };
-  if(!SYNC.cfg.id){ const g = await (await gh('/gists',{ method:'POST', body:JSON.stringify({ description:'Contas em Dia: dados (não apague) • '+state.appId, public:false, files }) })).json(); SYNC.cfg.id=g.id; }
-  else await gh('/gists/'+SYNC.cfg.id, { method:'PATCH', body:JSON.stringify({ files }) });
+  const cria = async () => { const g = await (await gh('/gists',{ method:'POST', body:JSON.stringify({ description:'Contas em Dia: dados (não apague) • '+state.appId, public:false, files }) })).json(); SYNC.cfg.id=g.id; };
+  if(!SYNC.cfg.id) await cria();
+  else { try{ await gh('/gists/'+SYNC.cfg.id, { method:'PATCH', body:JSON.stringify({ files }) }); }
+    catch(e){ if(e.status===404){ delete SYNC.cfg.id; await cria(); toast('Criei uma cópia nova no GitHub ☁️'); } else throw e; } }
   SYNC.cfg.syncedAt = Date.now(); syncSaveCfg(SYNC.cfg);
 }
 async function syncNow(manual=false){
@@ -1145,14 +1163,20 @@ async function syncNow(manual=false){
     SYNC.err=''; if(manual) toast('Sincronizado ☁️✅');
   }catch(e){
     console.warn('sync',e);
-    if(e.status===401){ syncSaveCfg(null); alert('O token do GitHub foi recusado. Gere outro e conecte de novo.'); }
-    else SYNC.err = navigator.onLine ? 'não consegui falar com o GitHub' : 'sem internet';
-    if(manual) toast('Não deu para sincronizar agora');
+    const x=explicaErro(e); SYNC.err=x.t; SYNC.dica=x.d;
+    if(e.status===401){ syncSaveCfg(null); alert(x.t+'\n\n'+x.d); }
+    else if(manual) alert('Não deu para fazer a cópia agora.\n\n'+x.t+'\n'+x.d);
   }finally{ SYNC.busy=false; pill(); if(aba==='mais' && $('#sheet').classList.contains('hidden')) render(); }
 }
 async function syncConnect(){
-  const token=getv('fTok').trim(), id=getv('fGid').trim();
-  if(!/^(ghp_|github_pat_)/.test(token)){ alert('Cole o token que começa com ghp_'); return; }
+  const token=getv('fTok').replace(/^\s*(bearer|token)\s+/i,'').replace(/["'\s]/g,''), id=(getv('fGid').trim().match(/[0-9a-f]{20,}/i)||[''])[0];
+  if(!/^(ghp_|github_pat_)/.test(token)){ alert('Cole o token que começa com ghp_ (ou github_pat_).'); return; }
+  toast('Conferindo o token... 🔎');
+  try{ // confere o token antes de salvar
+    const r = await gh('/user', {}, token); const esc=r.headers.get('x-oauth-scopes');
+    if(token.startsWith('ghp_') && esc!==null && !esc.split(',').map(x=>x.trim()).includes('gist')){
+      alert('Este token não tem a permissão "gist".\n\nGere outro token e marque a caixa "gist" (é a única que precisa).'); return; }
+  }catch(e){ const x=explicaErro(e); alert(x.t+'\n\n'+x.d); return; }
   syncSaveCfg({ token, id:id||undefined });
   if(id){ // outro aparelho: puxa os dados da nuvem primeiro
     try{ const R=await syncRead(); if(R && confirm('Encontrei uma cópia no GitHub. Usar os dados dela neste aparelho?')){
